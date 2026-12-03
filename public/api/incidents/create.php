@@ -30,7 +30,6 @@ if (in_array($origin, $allowedOrigins, true)) {
     header('Vary: Origin');
 }
 
-header('Access-Control-Allow-Origin: https://mdrrmo-constituents-t302.hatchable.site');
 header('Access-Control-Allow-Methods: POST, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type, Authorization, Accept');
 header('Access-Control-Max-Age: 86400');
@@ -39,7 +38,7 @@ header('Access-Control-Max-Age: 86400');
 // 2. JSON RESPONSE FUNCTION
 // ==========================================
 
-function respond(int $status, array $data): never
+function respond(int $status, array $data): void
 {
     http_response_code($status);
 
@@ -56,6 +55,12 @@ function respond(int $status, array $data): never
 // ==========================================
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+
+    if ($origin !== '' && !in_array($origin, $allowedOrigins, true)) {
+        http_response_code(403);
+        exit;
+    }
+
     http_response_code(204);
     exit;
 }
@@ -83,14 +88,6 @@ try {
     // ======================================
     // 5.1 DATABASE CONNECTION
     // ======================================
-
-    // Assumes:
-    // repository/
-    //   api/
-    //     incidents/
-    //       create.php
-    //   src/
-    //     db_connection.php
 
     require_once __DIR__ . '/../../src/db_connection.php';
 
@@ -126,11 +123,8 @@ try {
     );
 
     $personsRaw = $_POST['persons_affected'] ?? null;
-
     $latitudeRaw = $_POST['latitude'] ?? null;
-
     $longitudeRaw = $_POST['longitude'] ?? null;
-
     $accuracyRaw = $_POST['gps_accuracy'] ?? null;
 
     // ======================================
@@ -212,10 +206,11 @@ try {
     }
 
     $latitude = (float)$latitudeRaw;
-
     $longitude = (float)$longitudeRaw;
 
     if (
+        !is_finite($latitude) ||
+        !is_finite($longitude) ||
         $latitude < -90 ||
         $latitude > 90 ||
         $longitude < -180 ||
@@ -239,6 +234,7 @@ try {
         if (
             !is_scalar($accuracyRaw) ||
             !is_numeric($accuracyRaw) ||
+            !is_finite((float)$accuracyRaw) ||
             (float)$accuracyRaw < 0
         ) {
 
@@ -254,10 +250,6 @@ try {
     // ======================================
     // 5.8 VALIDATE OPTIONAL PHOTO
     // ======================================
-
-    // IMPORTANT:
-    // This validates the photo only.
-    // It does not permanently store uploaded images.
 
     if (
         isset($_FILES['photo']) &&
@@ -291,7 +283,6 @@ try {
         }
 
         $finfo = new finfo(FILEINFO_MIME_TYPE);
-
         $mime = $finfo->file($photo['tmp_name']);
 
         $allowedMimes = [
@@ -314,32 +305,8 @@ try {
     // 6. INSERT INTO POSTGRESQL DATABASE
     // ======================================
 
-    /*
-     * IMPORTANT:
-     *
-     * This query assumes the existing table has:
-     *
-     * incident_id
-     * emergency_type
-     * latitude
-     * longitude
-     * gps_accuracy
-     * geom
-     * description
-     * persons_affected
-     * status
-     * reported_at
-     * updated_at
-     *
-     * Verify these columns against your actual
-     * production database before deploying.
-     *
-     * Longitude comes before latitude in ST_MakePoint.
-     */
-
     $sql = "
         INSERT INTO public.emergency_incidents (
-
             emergency_type,
             latitude,
             longitude,
@@ -350,16 +317,12 @@ try {
             status,
             reported_at,
             updated_at
-
         )
-
         VALUES (
-
             :emergency_type,
             :latitude,
             :longitude,
             :gps_accuracy,
-
             ST_SetSRID(
                 ST_MakePoint(
                     :geom_longitude,
@@ -367,38 +330,26 @@ try {
                 ),
                 4326
             ),
-
             :description,
             :persons_affected,
             'reported',
             CURRENT_TIMESTAMP,
             CURRENT_TIMESTAMP
-
         )
-
         RETURNING incident_id, reported_at
     ";
 
     $stmt = $pdo->prepare($sql);
 
     $stmt->execute([
-
         ':emergency_type' => $emergencyType,
-
         ':latitude' => $latitude,
-
         ':longitude' => $longitude,
-
         ':gps_accuracy' => $accuracy,
-
         ':geom_longitude' => $longitude,
-
         ':geom_latitude' => $latitude,
-
         ':description' => $description,
-
         ':persons_affected' => $personsAffected
-
     ]);
 
     // ======================================
@@ -419,15 +370,10 @@ try {
     // ======================================
 
     respond(201, [
-
         'success' => true,
-
         'message' => 'Emergency report submitted successfully.',
-
         'incident_id' => (int)$incident['incident_id'],
-
         'reported_at' => $incident['reported_at']
-
     ]);
 
 } catch (Throwable $e) {
@@ -436,10 +382,6 @@ try {
     // 9. ERROR LOGGING
     // ======================================
 
-    // Detailed errors are stored in Render logs.
-    // Never expose database credentials or SQL
-    // errors to public website visitors.
-
     error_log(
         'MDRRMO CREATE INCIDENT ERROR: ' .
         get_class($e) . ': ' .
@@ -447,10 +389,7 @@ try {
     );
 
     respond(500, [
-
         'success' => false,
-
-        'message' => 'Unable to save the emergency report. Check the Render server logs.'
-
+        'message' => 'Unable to save the emergency report. Please try again later.'
     ]);
 }
