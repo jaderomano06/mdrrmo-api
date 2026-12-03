@@ -30,6 +30,7 @@ if (in_array($origin, $allowedOrigins, true)) {
     header('Vary: Origin');
 }
 
+header('Access-Control-Allow-Origin: https://mdrrmo-constituents-t302.hatchable.site');
 header('Access-Control-Allow-Methods: POST, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type, Authorization, Accept');
 header('Access-Control-Max-Age: 86400');
