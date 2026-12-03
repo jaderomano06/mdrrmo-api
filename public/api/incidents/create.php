@@ -83,30 +83,42 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 try {
 
-    // ======================================
-    // 5.1 DATABASE CONNECTION
-    // ======================================
+    
+// ======================================
+// 5.1 DATABASE CONNECTION
+// ======================================
 
-    require_once __DIR__ . '/../../src/db_connection.php';
+$connectionFile = dirname(__DIR__, 2) . '/src/db_connection.php';
 
-    if (!function_exists('getDatabaseConnection')) {
-        throw new RuntimeException(
-            'Database connection helper was not loaded.'
-        );
-    }
+if (!file_exists($connectionFile)) {
+    error_log('MDRRMO ERROR: Database connection file not found: ' . $connectionFile);
 
-    $pdo = getDatabaseConnection();
+    respond(500, [
+        'success' => false,
+        'message' => 'Database configuration file is missing.'
+    ]);
+}
 
-    if (!$pdo instanceof PDO) {
-        throw new RuntimeException(
-            'Invalid database connection.'
-        );
-    }
+require_once $connectionFile;
 
-    $pdo->setAttribute(
-        PDO::ATTR_ERRMODE,
-        PDO::ERRMODE_EXCEPTION
+if (!function_exists('getDatabaseConnection')) {
+    throw new RuntimeException(
+        'Database connection helper was not loaded.'
     );
+}
+
+$pdo = getDatabaseConnection();
+
+if (!$pdo instanceof PDO) {
+    throw new RuntimeException(
+        'Invalid database connection.'
+    );
+}
+
+$pdo->setAttribute(
+    PDO::ATTR_ERRMODE,
+    PDO::ERRMODE_EXCEPTION
+);
 
     // ======================================
     // 5.2 GET FORM DATA
